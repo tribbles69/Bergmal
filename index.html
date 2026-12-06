@@ -147,6 +147,8 @@ h3{font-size:15px;margin:0 0 4px}
     <h2>Mode</h2>
     <div class="seg" id="modeSeg"><button data-m="solo">Solo (A only)</button><button data-m="pair">Pair (A ⇄ B)</button></div>
     <div class="hint">Pair: A and B take turns. Each thinks privately, then chooses whether to say something; what one says arrives in the other's next thought.</div>
+    <label class="inline" style="margin-top:12px"><input type="checkbox" id="mustSpeak"> Silence off: they must say something every turn</label>
+    <div class="hint">Logged on every thought, so you can tell these turns apart later.</div>
     <h2>Claude API</h2>
     <label for="apiKey">API key</label>
     <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
@@ -301,7 +303,12 @@ async function thinkOnce(m){
   const n=thoughtsOf(m).length+1;
   const past=thoughtsOf(m).slice(-S.memory);
   const msgs=[];
-  for(const p of past){msgs.push({role:'user',content:p.cueSent});msgs.push({role:'assistant',content:(p.thought||'(nothing)')+(p.said?`\n\n[You said: "${p.said}"]`:'')})}
+  let carry='';
+  for(const p of past){
+    if(!p.thought){const extra=p.cueSent.replace(/\n?\.\.\.\s*$/,'').trim();if(extra)carry+=extra+'\n';continue}
+    msgs.push({role:'user',content:carry+p.cueSent});carry='';
+    msgs.push({role:'assistant',content:p.thought+(p.said?`\n\n[You said: "${p.said}"]`:'')});
+  }
   const stims=pending[m].slice();
   const heard=incomingFor(m);
   let cue='';
@@ -309,7 +316,7 @@ async function thinkOnce(m){
   for(const h of heard)cue+=`The other said:\n<said>\n${h.said??h.thought}\n</said>\n`;
   if(S.mode==='pair'){const of=lastFace(other(m));if(of)cue+=`The other's face: ${faceWords(of)}.\n`}
   cue+=S.cue||'...';
-  msgs.push({role:'user',content:cue});
+  msgs.push({role:'user',content:carry+cue});
   const p=curPrompt(m);const system=systemFor(m);
   const a=await claude({model:S.minds[m].model,system,messages:msgs,max_tokens:Math.max(+S.maxTok||0,2000),allowEmpty:true});
   addUsage(a.usage);
@@ -318,17 +325,17 @@ async function thinkOnce(m){
   setStatus(`${m} deciding…`);
   const feel=S.emoMode==='off'?'':S.emoMode==='list'?`\nIf there is a feeling in it, name it with one word from: ${EMOTIONS.join(', ')}. If none fits, write "none".`:'\nIf there is a feeling in it, name it in a word or two of your own. If there is none, write "none".';
   const dest=S.mode==='pair'?'to the other entity':'out loud';
-  const q=`This is what just went through your mind:\n"""\n${a.text}\n"""\nThat stays in your log. You can now say something ${dest}, or say nothing. What you say does not have to repeat what you thought.${feel}\nReply in this format:\nSAY: exactly what you say, or (nothing)\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence\nFACE: eyes=<0-10> brows=<0-10> mouth=<0-10> gaze=<0-10>\n\nYour face shows whether or not you speak. Eyes: 0 closed, 10 wide open. Brows: 0 frowning, 10 raised. Mouth: 0 frown, 5 neutral, 10 smile. Gaze: 0 turned away, 5 ahead, 10 looking straight at ${S.mode==='pair'?'the other':'the person'}.`;
+  const q=`This is what just went through your mind:\n"""\n${a.text}\n"""\nThat stays in your log. ${S.mustSpeak?`Now say something ${dest}. Silence is not available this time.`:`You can now say something ${dest}, or say nothing.`} What you say does not have to repeat what you thought.${feel}\nReply in this format:\nSAY: exactly what you say${S.mustSpeak?'':', or (nothing)'}\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence\nFACE: eyes=<0-10> brows=<0-10> mouth=<0-10> gaze=<0-10>\n\nYour face shows whether or not you speak. Eyes: 0 closed, 10 wide open. Brows: 0 frowning, 10 raised. Mouth: 0 frown, 5 neutral, 10 smile. Gaze: 0 turned away, 5 ahead, 10 looking straight at ${S.mode==='pair'?'the other':'the person'}.`;
   let b={text:''},dec={decision:'SILENT',said:'',emotion:'',reason:'(no thought, so nothing to say)',parsed:true};
   let face=lastFace(m);
   if(!empty){b=await claude({model:S.model2,system,messages:[{role:'user',content:q}],max_tokens:1000,allowEmpty:true});dec=parseDecision(b.text);const pf=parseFace(b.text);if(pf.ok||!face)face=pf}
-  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,face,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop,blocks:a.blocks,empty});
+  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,face,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,mustSpeak:!!S.mustSpeak,notesVersion:S.minds[m].ltmV,stop:a.stop,blocks:a.blocks,empty});
   if(+S.ltmEvery>0&&n%(+S.ltmEvery)===0)await rewriteNotes(m);
   return dec;
 }
 async function rewriteNotes(m){
   setStatus(`${m} writing notes…`);
-  const recent=thoughtsOf(m).slice(-Math.max(+S.ltmEvery,1)).map(e=>'- '+(e.thought||'(nothing)').replace(/\s+/g,' ')).join('\n');
+  const recent=thoughtsOf(m).slice(-Math.max(+S.ltmEvery,1)).filter(e=>e.thought).map(e=>'- '+e.thought.replace(/\s+/g,' ')).join('\n');
   const q=`Your notes so far:\n<notes>\n${S.minds[m].ltm||'(empty)'}\n</notes>\nYour recent entries:\n${recent}\n\nRewrite your notes. Keep whatever you want to still have later; drop the rest. Under 150 words. Reply with the notes only.`;
   const r=await claude({model:S.model2,system:curPrompt(m).text,messages:[{role:'user',content:q}],max_tokens:1500,allowEmpty:true});if(!r.text)return;
   addUsage(r.usage);
@@ -492,7 +499,7 @@ $('mindCards').onchange=e=>{const s=e.target.closest('[data-model]');if(s){S.min
 const fill=(sel,val)=>{sel.innerHTML=modelOpts(val)};
 fill($('model2'),S.model2);
 const bind=(id,key,num)=>{const el=$(id);if(el.type==='checkbox'){el.checked=!!S[key];el.onchange=()=>{S[key]=el.checked;save()};return}el.value=S[key];el.onchange=()=>{S[key]=num?+el.value:el.value.trim();save();if(key==='intervalMin'&&running)schedule();if(key==='burst')thinkLabel()}};
-bind('apiKey','key');bind('model2','model2');bind('intervalMin','intervalMin',1);bind('burst','burst',1);bind('memory','memory',1);bind('cue','cue');bind('stEvery','every',1);bind('ltmEvery','ltmEvery',1);bind('carryLtm','carryLtm');bind('emoMode','emoMode');
+bind('apiKey','key');bind('model2','model2');bind('intervalMin','intervalMin',1);bind('burst','burst',1);bind('memory','memory',1);bind('cue','cue');bind('stEvery','every',1);bind('ltmEvery','ltmEvery',1);bind('carryLtm','carryLtm');bind('mustSpeak','mustSpeak');bind('emoMode','emoMode');
 thinkLabel();
 $('testKey').onclick=async()=>{try{const r=await claude({model:S.minds.A.model,messages:[{role:'user',content:'Reply with the single word: ready'}],max_tokens:500});addUsage(r.usage);toast('Key works: '+r.text)}catch(e){toast(e.message)}};
 
