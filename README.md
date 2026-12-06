@@ -8,13 +8,13 @@ Open https://tribbles69.github.io/Bergmal/ and use your browser's Install option
 
 ## What it does
 
-- **Thought cycles.** It is sent a cue (`...` by default) and thinks its next thought, seeing its own recent thoughts as context. It is never told the time, so a gap of a second and a gap of a week look the same to it.
-- **Think and Auto.** Press Think for a burst of thoughts in a row (10 by default), or turn on Auto for a slow consciousness: one thought every N minutes.
-- **Inner / outer monologue.** A second call asks it whether to SPEAK the thought or keep it SILENT, with a one-line reason and an emotion from a fixed list. Every thought goes to the Inner feed; only spoken ones reach Outer.
-- **Editable, versioned system prompt.** Every change is a new version, and each thought logs the version that produced it.
-- **Stimuli.** Paste text or load `.txt` files (book chapters, the mortality file, control texts). One item is delivered every N cycles, shown once, and logged.
-- **Debate mode.** Two agents argue for and against a motion, no judge. "Run swapped" repeats it with sides reversed.
-- **Sessions and export.** Each session starts with an empty mind. Export a session as JSON for the record.
+- **Two minds, A and B (Pair mode).** They take turns. Each has its own model, system prompt, short-term memory (its last few thoughts) and long-term notes it rewrites itself every N thoughts. Neither can see the other's inner log. Whatever one sends out arrives in the other's next thought. Solo mode runs A alone.
+- **Inner / outer.** After each thought a second call asks whether to send it out (yes/no), why, and optionally a feeling in its own words. Every thought goes to the Inner feed; sent ones reach Outer.
+- **No clock.** Neither mind is ever told the time. Press **Think** for a burst of rounds, or turn on **Auto** for one round every N minutes.
+- **Shared stimuli.** Paste text or load `.txt` files. One item is delivered every N rounds, to both minds.
+- **Aaron-only controls (Minds tab).** Edit or wipe either mind's prompt and notes, change models, memory size and timing. Every change is versioned and logged; the minds never see these controls.
+- **Debate mode.** Two agents argue for and against a motion, no judge, kept apart from the minds' memories.
+- **Sessions and export.** New sessions start with empty short-term memory; long-term notes can carry over. Export a session as JSON.
 
 ## API key
 
