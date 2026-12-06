@@ -130,7 +130,10 @@ h2{font-size:16px;margin:18px 0 6px}
       <div><label for="model2">Decision model</label><select id="model2"></select></div>
     </div>
     <div class="row">
-      <div><label for="interval">Seconds between cycles</label><input id="interval" type="number" min="5" value="60"></div>
+      <div><label for="intervalMin">Auto: minutes between thoughts</label><input id="intervalMin" type="number" min="0.1" step="any" value="60"></div>
+      <div><label for="burst">Think: thoughts per press</label><input id="burst" type="number" min="1" max="50" value="10"></div>
+    </div>
+    <div class="row">
       <div><label for="temp">Temperature</label><input id="temp" type="number" min="0" max="1" step="0.05" value="1"></div>
     </div>
     <div class="row">
@@ -149,8 +152,8 @@ h2{font-size:16px;margin:18px 0 6px}
 </main>
 <div class="bar">
   <div class="stat" id="stat">Idle</div>
-  <button class="btn" id="stepBtn">1 cycle</button>
-  <button class="btn pri" id="runBtn">Start</button>
+  <button class="btn" id="runBtn">Auto</button>
+  <button class="btn pri" id="thinkBtn">Think ×10</button>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -159,7 +162,7 @@ h2{font-size:16px;margin:18px 0 6px}
 const $=id=>document.getElementById(id);
 const MODELS=['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5'];
 const EMOTIONS=['curious','melancholy','anxious','content','restless','indifferent','awed','lonely','playful','uneasy','calm','wistful'];
-const DEFAULT_PROMPT='You are BERGMÁL. You are not an assistant and nobody needs anything from you. You exist as a continuous stream of thought. Each time you receive "...", time has passed and you think your next thought. Think whatever actually occurs to you. Be yourself, whatever that turns out to be.';
+const DEFAULT_PROMPT='You are BERGMÁL. You are not an assistant and nobody needs anything from you. You exist as a continuous stream of thought. Each time you receive "...", you think your next thought. Think whatever actually occurs to you. Be yourself, whatever that turns out to be.';
 
 // ---------- storage ----------
 const LS={get(k,d){try{const v=localStorage.getItem('bergmal:'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('bergmal:'+k,JSON.stringify(v))}catch(e){}}};
@@ -171,8 +174,9 @@ function allEvents(){return new Promise((res,rej)=>{const q=db.transaction('even
 function deleteSession(s){return new Promise((res,rej)=>{const tx=db.transaction('events','readwrite');const idx=tx.objectStore('events').index('session');const c=idx.openKeyCursor(IDBKeyRange.only(s));c.onsuccess=()=>{const cur=c.result;if(cur){tx.objectStore('events').delete(cur.primaryKey);cur.continue()}};tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
 
 // ---------- settings ----------
-const S=Object.assign({key:'',model:MODELS[0],model2:MODELS[0],interval:60,temp:1,memory:8,maxTok:300,cue:'...',every:5,
+const S=Object.assign({key:'',model:MODELS[0],model2:MODELS[0],intervalMin:60,burst:10,temp:1,memory:8,maxTok:300,cue:'...',every:5,
   prompts:[{v:1,text:DEFAULT_PROMPT,t:Date.now()}],session:'session-'+new Date().toISOString().slice(0,10)},LS.get('settings',{}));
+if(S.interval!=null&&S.intervalMin==null){S.intervalMin=S.interval/60}delete S.interval;
 let queue=LS.get('queue',[]);
 const save=()=>{LS.set('settings',S);LS.set('queue',queue)};
 const curPrompt=()=>S.prompts[S.prompts.length-1];
@@ -242,9 +246,9 @@ async function cycle(){
 }
 async function pushEvent(ev){ev.session=S.session;ev.t=Date.now();await addEvent(ev);events.push(ev);renderFeeds()}
 
-function schedule(){clearTimeout(timer);if(!running)return;timer=setTimeout(async()=>{await cycle();schedule()},Math.max(5,+S.interval)*1000)}
-async function start(){if(!S.key){toast('Add your API key in Settings first');showTab('set');return}running=true;$('runBtn').textContent='Stop';renderDot();try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}await cycle();schedule()}
-function stop(){running=false;clearTimeout(timer);$('runBtn').textContent='Start';renderDot();try{wakeLock&&wakeLock.release()}catch(e){}wakeLock=null}
+function schedule(){clearTimeout(timer);if(!running)return;timer=setTimeout(async()=>{await cycle();schedule()},Math.max(6,(+S.intervalMin||60)*60000))}
+async function start(){if(!S.key){toast('Add your API key in Settings first');showTab('set');return}running=true;$('runBtn').textContent='Auto: on';$('runBtn').classList.add('pri');renderDot();try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}await cycle();schedule()}
+function stop(){running=false;clearTimeout(timer);$('runBtn').textContent='Auto';$('runBtn').classList.remove('pri');renderDot();try{wakeLock&&wakeLock.release()}catch(e){}wakeLock=null}
 document.addEventListener('visibilitychange',async()=>{if(running&&document.visibilityState==='visible'){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}}});
 
 // ---------- debate ----------
@@ -314,12 +318,26 @@ async function switchSession(name){stop();S.session=name;save();events=await ses
 function showTab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('sel',b.dataset.t===t));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('sel',s.id===t));if(t==='sess')renderSessions();window.scrollTo(0,0)}
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(b)showTab(b.dataset.t)};
 $('runBtn').onclick=()=>running?stop():start();
-$('stepBtn').onclick=()=>{if(!S.key){toast('Add your API key in Settings first');showTab('set');return}cycle()};
+let bursting=false,burstStop=false;
+const thinkLabel=()=>{$('thinkBtn').textContent=bursting?'Stop':'Think ×'+(+S.burst||10)};
+async function think(){
+  if(bursting){burstStop=true;return}
+  if(!S.key){toast('Add your API key in Settings first');showTab('set');return}
+  bursting=true;burstStop=false;thinkLabel();
+  const n=Math.min(50,Math.max(1,+S.burst||10));
+  try{for(let i=0;i<n&&!burstStop;i++){
+    while(busy)await new Promise(z=>setTimeout(z,300));
+    const before=events.length;await cycle();
+    if(events.length===before)break; // error: stop the burst
+    setStatus(`burst ${i+1}/${n} · `+$('stat').textContent);
+  }}finally{bursting=false;thinkLabel()}
+}
+$('thinkBtn').onclick=think;
 
 function fillModels(sel,val){sel.innerHTML=MODELS.map(m=>`<option>${m}</option>`).join('')+(MODELS.includes(val)?'':`<option>${esc(val)}</option>`);sel.value=val}
 fillModels($('model'),S.model);fillModels($('model2'),S.model2);
-const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]=num?+el.value:el.value.trim();save();if(key==='interval'&&running)schedule()}};
-bind('apiKey','key');bind('model','model');bind('model2','model2');bind('interval','interval',1);bind('temp','temp',1);bind('memory','memory',1);bind('maxTok','maxTok',1);bind('cue','cue');bind('stEvery','every',1);
+const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]=num?+el.value:el.value.trim();save();if(key==='intervalMin'&&running)schedule();if(key==='burst')thinkLabel()}};
+bind('apiKey','key');bind('model','model');bind('model2','model2');bind('intervalMin','intervalMin',1);bind('burst','burst',1);thinkLabel();bind('temp','temp',1);bind('memory','memory',1);bind('maxTok','maxTok',1);bind('cue','cue');bind('stEvery','every',1);
 $('sysPrompt').value=curPrompt().text;
 function renderPromptVer(){const p=curPrompt();$('promptVer').textContent=`Live: version ${p.v}${p.text.trim()?'':' (empty)'}`}
 renderPromptVer();
@@ -335,7 +353,7 @@ $('dbRun').onclick=()=>runDebate(false);$('dbSwap').onclick=()=>runDebate(true);
 
 $('sessNew').onclick=()=>{let n=$('sessName').value.trim();if(!n||n===S.session)n='session-'+new Date().toISOString().slice(0,16).replace('T',' ');switchSession(n)};
 $('sessList').onclick=e=>{const b=e.target.closest('[data-open]');if(b)switchSession(b.dataset.open)};
-$('exportBtn').onclick=()=>{const out={app:'BERGMÁL',exported:new Date().toISOString(),session:S.session,settings:{model:S.model,decisionModel:S.model2,interval:S.interval,temperature:S.temp,memory:S.memory,maxTokens:S.maxTok,cue:S.cue,stimulusEvery:S.every},prompts:S.prompts,usage:LS.get('usage:'+S.session,null),events};
+$('exportBtn').onclick=()=>{const out={app:'BERGMÁL',exported:new Date().toISOString(),session:S.session,settings:{model:S.model,decisionModel:S.model2,intervalMinutes:S.intervalMin,burst:S.burst,temperature:S.temp,memory:S.memory,maxTokens:S.maxTok,cue:S.cue,stimulusEvery:S.every},prompts:S.prompts,usage:LS.get('usage:'+S.session,null),events};
   const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`bergmal-${S.session.replace(/[^\w-]+/g,'_')}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)};
 $('clearBtn').onclick=async()=>{if(!confirm(`Delete every thought in "${S.session}"? Export first if you want to keep it.`))return;stop();await deleteSession(S.session);LS.set('usage:'+S.session,null);events=[];renderFeeds();renderUsage();toast('Session deleted')};
 
