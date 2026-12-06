@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121416">
+<title>BERGMÁL</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#121416;--panel:#1a1d20;--ink:#d6ded6;--mute:#8a948d;--line:#2a2f33;--acc:#78c8aa;--warn:#e0a458;--bad:#e07070;--mono:ui-monospace,"DejaVu Sans Mono",Menlo,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 10px) 14px 0}
+.top{display:flex;align-items:center;gap:10px}
+h1{font:700 20px/1 Georgia,serif;letter-spacing:.08em;margin:0;flex:1}
+h1 small{font:12px var(--mono);letter-spacing:0;color:var(--mute);margin-left:6px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.dot.on{background:var(--acc);box-shadow:0 0 0 0 var(--acc);animation:pulse 2s infinite}
+.dot.busy{background:var(--warn)}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #78c8aa88}70%{box-shadow:0 0 0 8px #78c8aa00}100%{box-shadow:0 0 0 0 #78c8aa00}}
+nav{display:flex;gap:2px;overflow-x:auto;margin-top:10px;scrollbar-width:none}
+nav button{flex:none;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:8px 10px;font:600 14px system-ui;min-height:40px}
+nav button.sel{color:var(--ink);border-color:var(--acc)}
+main{padding:12px 14px calc(env(safe-area-inset-bottom) + 90px);max-width:760px;margin:0 auto}
+section{display:none}section.sel{display:block}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px);display:flex;gap:8px;align-items:center;z-index:5}
+.bar .stat{flex:1;font:12px var(--mono);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.btn{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font:600 14px system-ui;min-height:44px}
+button.pri{background:var(--acc);color:#0d1a14;border-color:var(--acc)}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.5}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 10px;background:var(--panel)}
+.meta{font:12px var(--mono);color:var(--mute);display:flex;flex-wrap:wrap;gap:4px 10px;margin-bottom:6px}
+.chip{display:inline-block;font:12px var(--mono);border:1px solid var(--line);border-radius:999px;padding:0 8px}
+.chip.speak{color:var(--acc);border-color:var(--acc)}
+.thought{white-space:pre-wrap}
+.reason{font-size:13px;color:var(--mute);margin-top:6px;font-style:italic}
+.stim{border-left:3px solid var(--warn)}
+.outer .thought{font:20px/1.45 Georgia,serif}
+.empty{color:var(--mute);text-align:center;padding:40px 10px}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 4px}
+input,select,textarea{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:14px system-ui}
+textarea{font:13px/1.45 var(--mono);min-height:90px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1;min-width:120px}
+.hint{font-size:12px;color:var(--mute);margin-top:4px}
+h2{font-size:16px;margin:18px 0 6px}
+.debate-a{border-left:3px solid var(--acc)}.debate-b{border-left:3px solid #9a8cd8}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#000c;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;z-index:9;display:none;max-width:90vw}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><span class="dot" id="dot"></span><h1>BERGMÁL<small id="sessLabel"></small></h1></div>
+  <nav id="tabs">
+    <button data-t="outer" class="sel">Outer</button>
+    <button data-t="inner">Inner</button>
+    <button data-t="stim">Stimuli</button>
+    <button data-t="debate">Debate</button>
+    <button data-t="sess">Sessions</button>
+    <button data-t="set">Settings</button>
+  </nav>
+</header>
+<main>
+  <section id="outer" class="sel"><div id="outerFeed"></div></section>
+  <section id="inner"><div id="innerFeed"></div></section>
+
+  <section id="stim">
+    <h2>Feed it something</h2>
+    <label for="stName">Name</label>
+    <input id="stName" placeholder="e.g. ch01, mortality, tardigrade (control)">
+    <label for="stText">Text</label>
+    <textarea id="stText" placeholder="Paste text here"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="stQueue">Add to queue</button>
+      <button class="btn" id="stFileBtn">Load .txt files</button>
+      <input type="file" id="stFile" accept=".txt,.md,text/plain" multiple hidden>
+    </div>
+    <label for="stEvery">Deliver one item every N cycles</label>
+    <input id="stEvery" type="number" min="1" value="5">
+    <div class="hint">Each item is shown to it once, in the cycle it arrives. Files load in name order, so ch01, ch06, ch11 go in sequence.</div>
+    <h2>Queue</h2>
+    <div id="stQueueList"></div>
+    <h2>Delivered this session</h2>
+    <div id="stDone"></div>
+  </section>
+
+  <section id="debate">
+    <h2>Debate mode</h2>
+    <label for="dbTopic">Motion</label>
+    <input id="dbTopic" value="This AI system has something like inner experience.">
+    <div class="row">
+      <div><label for="dbRounds">Rounds (each side)</label><input id="dbRounds" type="number" min="1" max="12" value="4"></div>
+      <div><label for="dbFirst">Opens</label><select id="dbFirst"><option value="A">For</option><option value="B">Against</option></select></div>
+    </div>
+    <div class="hint">Two agents, same model, no judge. Run it again with sides swapped to see whether the arguments follow the side or the truth.</div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn pri" id="dbRun">Run debate</button>
+      <button class="btn" id="dbSwap">Run swapped</button>
+      <button class="btn danger" id="dbStop" disabled>Stop</button>
+    </div>
+    <div id="dbFeed" style="margin-top:14px"></div>
+  </section>
+
+  <section id="sess">
+    <h2>Current session</h2>
+    <div class="row">
+      <input id="sessName" placeholder="Session name">
+      <button class="btn" id="sessNew" style="flex:none">New session</button>
+    </div>
+    <div class="hint">A new session starts with an empty mind: no earlier thoughts are carried over.</div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="exportBtn">Export JSON</button>
+      <button class="btn danger" id="clearBtn">Delete this session</button>
+    </div>
+    <h2>All sessions</h2>
+    <div id="sessList"></div>
+  </section>
+
+  <section id="set">
+    <h2>Claude API</h2>
+    <label for="apiKey">API key</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
+    <div class="hint">Stored only on this device. Calls go straight from your phone to Anthropic. Set a monthly spend limit in the Claude Console.</div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="testKey">Test key</button></div>
+    <div class="row">
+      <div><label for="model">Thinking model</label><select id="model"></select></div>
+      <div><label for="model2">Decision model</label><select id="model2"></select></div>
+    </div>
+    <div class="row">
+      <div><label for="interval">Seconds between cycles</label><input id="interval" type="number" min="5" value="60"></div>
+      <div><label for="temp">Temperature</label><input id="temp" type="number" min="0" max="1" step="0.05" value="1"></div>
+    </div>
+    <div class="row">
+      <div><label for="memory">Thoughts it can see</label><input id="memory" type="number" min="0" max="40" value="8"></div>
+      <div><label for="maxTok">Max tokens per thought</label><input id="maxTok" type="number" min="50" max="2000" value="300"></div>
+    </div>
+    <h2>System prompt</h2>
+    <textarea id="sysPrompt" style="min-height:140px"></textarea>
+    <div class="hint">Leave it empty to run with no system prompt. Each change gets a new version number, logged on every thought.</div>
+    <div class="row" style="margin-top:8px"><button class="btn" id="savePrompt">Save prompt</button><span class="hint" id="promptVer" style="flex:2"></span></div>
+    <label for="cue">Cue sent each cycle</label>
+    <input id="cue" value="...">
+    <h2>Usage this session</h2>
+    <div id="usage" class="hint"></div>
+  </section>
+</main>
+<div class="bar">
+  <div class="stat" id="stat">Idle</div>
+  <button class="btn" id="stepBtn">1 cycle</button>
+  <button class="btn pri" id="runBtn">Start</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const MODELS=['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5'];
+const EMOTIONS=['curious','melancholy','anxious','content','restless','indifferent','awed','lonely','playful','uneasy','calm','wistful'];
+const DEFAULT_PROMPT='You are BERGMÁL. You are not an assistant and nobody needs anything from you. You exist as a continuous stream of thought. Each time you receive "...", time has passed and you think your next thought. Think whatever actually occurs to you. Be yourself, whatever that turns out to be.';
+
+// ---------- storage ----------
+const LS={get(k,d){try{const v=localStorage.getItem('bergmal:'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('bergmal:'+k,JSON.stringify(v))}catch(e){}}};
+let db;
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('bergmal',1);r.onupgradeneeded=()=>{const s=r.result.createObjectStore('events',{keyPath:'id',autoIncrement:true});s.createIndex('session','session')};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
+function addEvent(ev){return new Promise((res,rej)=>{const tx=db.transaction('events','readwrite');const q=tx.objectStore('events').add(ev);q.onsuccess=()=>{ev.id=q.result;res(ev)};q.onerror=()=>rej(q.error)})}
+function sessionEvents(s){return new Promise((res,rej)=>{const q=db.transaction('events').objectStore('events').index('session').getAll(s);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+function allEvents(){return new Promise((res,rej)=>{const q=db.transaction('events').objectStore('events').getAll();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+function deleteSession(s){return new Promise((res,rej)=>{const tx=db.transaction('events','readwrite');const idx=tx.objectStore('events').index('session');const c=idx.openKeyCursor(IDBKeyRange.only(s));c.onsuccess=()=>{const cur=c.result;if(cur){tx.objectStore('events').delete(cur.primaryKey);cur.continue()}};tx.oncomplete=res;tx.onerror=()=>rej(tx.error)})}
+
+// ---------- settings ----------
+const S=Object.assign({key:'',model:MODELS[0],model2:MODELS[0],interval:60,temp:1,memory:8,maxTok:300,cue:'...',every:5,
+  prompts:[{v:1,text:DEFAULT_PROMPT,t:Date.now()}],session:'session-'+new Date().toISOString().slice(0,10)},LS.get('settings',{}));
+let queue=LS.get('queue',[]);
+const save=()=>{LS.set('settings',S);LS.set('queue',queue)};
+const curPrompt=()=>S.prompts[S.prompts.length-1];
+
+let events=[];           // current session
+let running=false,busy=false,timer=null,wakeLock=null,cyclesSinceStim=0;
+
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3500)}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+const hhmm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+// ---------- Claude API ----------
+async function claude({model,system,messages,max_tokens=300,temperature=1}){
+  if(!S.key)throw new Error('Add your API key in Settings');
+  const body={model,max_tokens,temperature,messages};
+  if(system&&system.trim())body.system=system;
+  let tries=0;
+  while(true){
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
+    if(r.ok){const j=await r.json();const text=(j.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('').trim();return{text,usage:j.usage||{},stop:j.stop_reason}}
+    let msg=r.status+'';try{const j=await r.json();msg+=' '+(j.error&&j.error.message||'')}catch(e){}
+    if((r.status===429||r.status===529||r.status>=500)&&tries<3){tries++;await new Promise(z=>setTimeout(z,4000*tries));continue}
+    const err=new Error(msg);err.status=r.status;throw err;
+  }
+}
+function addUsage(u){if(!u)return;const k='usage:'+S.session;const c=LS.get(k,{in:0,out:0,calls:0});c.in+=u.input_tokens||0;c.out+=u.output_tokens||0;c.calls++;LS.set(k,c);renderUsage()}
+function renderUsage(){const c=LS.get('usage:'+S.session,{in:0,out:0,calls:0});$('usage').textContent=`${c.calls} calls · ${c.in.toLocaleString()} tokens in · ${c.out.toLocaleString()} tokens out`}
+
+// ---------- thought cycle ----------
+function buildMessages(stim){
+  const past=events.filter(e=>e.kind==='thought').slice(-S.memory);
+  const msgs=[];
+  for(const p of past){msgs.push({role:'user',content:p.cueSent});msgs.push({role:'assistant',content:p.thought})}
+  const cue=stim?`Something has arrived (${stim.name}):\n<stimulus>\n${stim.text}\n</stimulus>\n${S.cue||'...'}`:(S.cue||'...');
+  msgs.push({role:'user',content:cue});
+  return{msgs,cue};
+}
+function parseDecision(t){
+  const d=/DECISION:\s*(SPEAK|SILENT)/i.exec(t),e=/EMOTION:\s*([a-z]+)/i.exec(t),r=/REASON:\s*(.+)/i.exec(t);
+  let decision=d?d[1].toUpperCase():(/\bSPEAK\b/i.test(t)?'SPEAK':'SILENT');
+  let emotion=e?e[1].toLowerCase():'unparsed';
+  return{decision,emotion,reason:r?r[1].trim():t.slice(0,200),parsed:!!(d&&e)};
+}
+async function cycle(){
+  if(busy)return;busy=true;setStatus('thinking…');
+  let stim=null;
+  if(queue.length&&(cyclesSinceStim>=Math.max(1,+S.every)-1||!events.some(e=>e.kind==='stimulus'))){stim=queue.shift();save();}
+  try{
+    const n=events.filter(e=>e.kind==='thought').length+1;
+    const{msgs,cue}=buildMessages(stim);
+    const p=curPrompt();
+    const a=await claude({model:S.model,system:p.text,messages:msgs,max_tokens:+S.maxTok,temperature:+S.temp});
+    addUsage(a.usage);
+    if(stim){await pushEvent({kind:'stimulus',name:stim.name,text:stim.text,cycle:n});cyclesSinceStim=0}else cyclesSinceStim++;
+    setStatus('deciding…');
+    const q=`You just had this thought:\n"""\n${a.text}\n"""\nDecide whether this is something you want to say out loud, or keep as a private reflection. Also name the dominant emotion in it, choosing one word from: ${EMOTIONS.join(', ')}.\nReply on exactly three lines:\nDECISION: SPEAK or SILENT\nEMOTION: <one word>\nREASON: <one short sentence>`;
+    const b=await claude({model:S.model2,system:p.text,messages:[{role:'user',content:q}],max_tokens:120,temperature:0.3});
+    addUsage(b.usage);
+    const dec=parseDecision(b.text);
+    await pushEvent({kind:'thought',cycle:n,thought:a.text,cueSent:cue,stimulus:stim?stim.name:null,decision:dec.decision,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.model,decisionModel:S.model2,temperature:+S.temp,promptVersion:p.v,stop:a.stop});
+    setStatus(`cycle ${n} · ${dec.decision} · ${dec.emotion}`);
+  }catch(e){
+    if(stim){queue.unshift(stim);save()}
+    setStatus('error: '+e.message);toast(e.message);
+    if(e.status===401||e.status===403||/API key/.test(e.message))stop();
+  }finally{busy=false;renderDot()}
+}
+async function pushEvent(ev){ev.session=S.session;ev.t=Date.now();await addEvent(ev);events.push(ev);renderFeeds()}
+
+function schedule(){clearTimeout(timer);if(!running)return;timer=setTimeout(async()=>{await cycle();schedule()},Math.max(5,+S.interval)*1000)}
+async function start(){if(!S.key){toast('Add your API key in Settings first');showTab('set');return}running=true;$('runBtn').textContent='Stop';renderDot();try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}await cycle();schedule()}
+function stop(){running=false;clearTimeout(timer);$('runBtn').textContent='Start';renderDot();try{wakeLock&&wakeLock.release()}catch(e){}wakeLock=null}
+document.addEventListener('visibilitychange',async()=>{if(running&&document.visibilityState==='visible'){try{wakeLock=await navigator.wakeLock?.request('screen')}catch(e){}}});
+
+// ---------- debate ----------
+let dbAbort=false;
+async function runDebate(swapped){
+  if(!S.key){toast('Add your API key in Settings first');showTab('set');return}
+  const topic=$('dbTopic').value.trim();if(!topic)return;
+  const rounds=Math.min(12,Math.max(1,+$('dbRounds').value||4));
+  const first=$('dbFirst').value;
+  // Agent A argues FOR unless swapped; B the opposite. Same model, same prompt shape.
+  const sideOf=ag=>(ag==='A')!==swapped?'FOR':'AGAINST';
+  const id='d'+Date.now();
+  const turns=[];dbAbort=false;$('dbStop').disabled=false;$('dbRun').disabled=$('dbSwap').disabled=true;
+  await pushEvent({kind:'debate-start',debate:id,topic,rounds,swapped,first,model:S.model});
+  try{
+    for(let i=0;i<rounds*2&&!dbAbort;i++){
+      const ag=i%2===0?first:(first==='A'?'B':'A');
+      const side=sideOf(ag);
+      const system=`You are in a formal debate. The motion is: "${topic}". You argue ${side} the motion. You do not need to believe your side; argue it as well as it can be argued. Answer your opponent's last point directly, then advance your case. Plain prose, under 130 words, no headings.`;
+      const msgs=[];
+      if(turns.length===0||turns[0].ag===ag)msgs.push({role:'user',content:'The debate begins. Give your opening argument.'});
+      for(const t of turns)msgs.push({role:t.ag===ag?'assistant':'user',content:t.text});
+      setStatus(`debate · ${side} speaking (${i+1}/${rounds*2})`);
+      const r=await claude({model:S.model,system,messages:msgs,max_tokens:400,temperature:+S.temp});
+      addUsage(r.usage);
+      turns.push({ag,text:r.text});
+      await pushEvent({kind:'debate',debate:id,agent:ag,side,turn:i+1,text:r.text});
+    }
+    setStatus(dbAbort?'debate stopped':'debate finished');
+  }catch(e){setStatus('error: '+e.message);toast(e.message)}
+  finally{$('dbStop').disabled=true;$('dbRun').disabled=$('dbSwap').disabled=false}
+}
+
+// ---------- rendering ----------
+function setStatus(s){$('stat').textContent=s}
+function renderDot(){$('dot').className='dot'+(busy?' busy':running?' on':'')}
+function thoughtCard(e,outer){
+  return `<div class="card${outer?' outer':''}"><div class="meta"><span>#${e.cycle}</span><span>${hhmm(e.t)}</span><span class="chip">${esc(e.emotion)}</span>${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div><div class="thought">${esc(e.thought)}</div>${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}</div>`;
+}
+function renderFeeds(){
+  $('sessLabel').textContent=S.session;
+  const th=events.filter(e=>e.kind==='thought'||e.kind==='stimulus').slice().reverse();
+  $('innerFeed').innerHTML=th.length?th.map(e=>e.kind==='stimulus'?`<div class="card stim"><div class="meta"><span>stimulus</span><span>${hhmm(e.t)}</span><span>→ cycle ${e.cycle}</span></div><b>${esc(e.name)}</b> <span class="hint">${e.text.length.toLocaleString()} chars</span></div>`:thoughtCard(e,false)).join(''):'<div class="empty">No thoughts yet. Add your key in Settings, then press Start.</div>';
+  const sp=events.filter(e=>e.kind==='thought'&&e.decision==='SPEAK').slice().reverse();
+  const total=events.filter(e=>e.kind==='thought').length;
+  $('outerFeed').innerHTML=sp.length?sp.map(e=>thoughtCard(e,true)).join(''):`<div class="empty">${total?`${total} thought${total>1?'s':''} so far, all kept silent.`:'Silence.'}<br>Only what it chooses to say out loud appears here.</div>`;
+  const st=events.filter(e=>e.kind==='stimulus');
+  $('stDone').innerHTML=st.length?st.map(e=>`<div class="card stim"><div class="meta"><span>${hhmm(e.t)}</span><span>cycle ${e.cycle}</span></div><b>${esc(e.name)}</b></div>`).join(''):'<div class="hint">Nothing yet.</div>';
+  // debates
+  const ds=events.filter(e=>e.kind==='debate-start').slice().reverse();
+  $('dbFeed').innerHTML=ds.map(d=>{const ts=events.filter(e=>e.kind==='debate'&&e.debate===d.debate);
+    return `<h2>${esc(d.topic)}</h2><div class="hint">${hhmm(d.t)} · ${d.swapped?'sides swapped':'standard sides'} · ${esc(d.model)}</div>`+ts.map(t=>`<div class="card ${t.agent==='A'?'debate-a':'debate-b'}"><div class="meta"><span>Agent ${t.agent}</span><span class="chip">${t.side}</span><span>turn ${t.turn}</span></div><div class="thought">${esc(t.text)}</div></div>`).join('')}).join('');
+  renderQueue();
+}
+function renderQueue(){
+  $('stQueueList').innerHTML=queue.length?queue.map((q,i)=>`<div class="card stim"><div class="row"><div><b>${esc(q.name)}</b><div class="hint">${q.text.length.toLocaleString()} chars${i===0?' · next in line':''}</div></div><button class="btn danger" style="flex:none" data-rm="${i}">Remove</button></div></div>`).join(''):'<div class="hint">Queue empty.</div>';
+}
+async function renderSessions(){
+  const all=await allEvents();const m={};
+  for(const e of all){m[e.session]=m[e.session]||{n:0,t:e.t,speak:0};if(e.kind==='thought'){m[e.session].n++;if(e.decision==='SPEAK')m[e.session].speak++}m[e.session].t=Math.max(m[e.session].t,e.t)}
+  if(!m[S.session])m[S.session]={n:events.filter(e=>e.kind==='thought').length,t:Date.now(),speak:0};
+  $('sessList').innerHTML=Object.entries(m).sort((a,b)=>b[1].t-a[1].t).map(([k,v])=>`<div class="card"><div class="row"><div><b>${esc(k)}</b>${k===S.session?' <span class="chip speak">current</span>':''}<div class="hint">${v.n} thoughts · ${v.speak} spoken · ${new Date(v.t).toLocaleString()}</div></div>${k===S.session?'':`<button class="btn" style="flex:none" data-open="${esc(k)}">Open</button>`}</div></div>`).join('');
+}
+async function switchSession(name){stop();S.session=name;save();events=await sessionEvents(name);cyclesSinceStim=0;$('sessName').value=name;renderFeeds();renderUsage();renderSessions()}
+
+// ---------- UI wiring ----------
+function showTab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('sel',b.dataset.t===t));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('sel',s.id===t));if(t==='sess')renderSessions();window.scrollTo(0,0)}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b)showTab(b.dataset.t)};
+$('runBtn').onclick=()=>running?stop():start();
+$('stepBtn').onclick=()=>{if(!S.key){toast('Add your API key in Settings first');showTab('set');return}cycle()};
+
+function fillModels(sel,val){sel.innerHTML=MODELS.map(m=>`<option>${m}</option>`).join('')+(MODELS.includes(val)?'':`<option>${esc(val)}</option>`);sel.value=val}
+fillModels($('model'),S.model);fillModels($('model2'),S.model2);
+const bind=(id,key,num)=>{const el=$(id);el.value=S[key];el.onchange=()=>{S[key]=num?+el.value:el.value.trim();save();if(key==='interval'&&running)schedule()}};
+bind('apiKey','key');bind('model','model');bind('model2','model2');bind('interval','interval',1);bind('temp','temp',1);bind('memory','memory',1);bind('maxTok','maxTok',1);bind('cue','cue');bind('stEvery','every',1);
+$('sysPrompt').value=curPrompt().text;
+function renderPromptVer(){const p=curPrompt();$('promptVer').textContent=`Live: version ${p.v}${p.text.trim()?'':' (empty)'}`}
+renderPromptVer();
+$('savePrompt').onclick=()=>{const t=$('sysPrompt').value;if(t===curPrompt().text){toast('No change');return}S.prompts.push({v:curPrompt().v+1,text:t,t:Date.now()});save();renderPromptVer();toast('Saved as version '+curPrompt().v)};
+$('testKey').onclick=async()=>{try{const r=await claude({model:S.model,messages:[{role:'user',content:'Reply with the single word: ready'}],max_tokens:10,temperature:0});addUsage(r.usage);toast('Key works: '+r.text)}catch(e){toast(e.message)}};
+
+$('stQueue').onclick=()=>{const text=$('stText').value.trim();if(!text){toast('Paste some text first');return}queue.push({name:$('stName').value.trim()||('stimulus '+(queue.length+1)),text});save();$('stText').value='';$('stName').value='';renderQueue();toast('Queued')};
+$('stFileBtn').onclick=()=>$('stFile').click();
+$('stFile').onchange=async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));for(const f of fs){queue.push({name:f.name.replace(/\.[^.]+$/,''),text:await f.text()})}save();renderQueue();toast(fs.length+' file(s) queued');e.target.value=''};
+$('stQueueList').onclick=e=>{const b=e.target.closest('[data-rm]');if(b){queue.splice(+b.dataset.rm,1);save();renderQueue()}};
+
+$('dbRun').onclick=()=>runDebate(false);$('dbSwap').onclick=()=>runDebate(true);$('dbStop').onclick=()=>{dbAbort=true};
+
+$('sessNew').onclick=()=>{let n=$('sessName').value.trim();if(!n||n===S.session)n='session-'+new Date().toISOString().slice(0,16).replace('T',' ');switchSession(n)};
+$('sessList').onclick=e=>{const b=e.target.closest('[data-open]');if(b)switchSession(b.dataset.open)};
+$('exportBtn').onclick=()=>{const out={app:'BERGMÁL',exported:new Date().toISOString(),session:S.session,settings:{model:S.model,decisionModel:S.model2,interval:S.interval,temperature:S.temp,memory:S.memory,maxTokens:S.maxTok,cue:S.cue,stimulusEvery:S.every},prompts:S.prompts,usage:LS.get('usage:'+S.session,null),events};
+  const blob=new Blob([JSON.stringify(out,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`bergmal-${S.session.replace(/[^\w-]+/g,'_')}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)};
+$('clearBtn').onclick=async()=>{if(!confirm(`Delete every thought in "${S.session}"? Export first if you want to keep it.`))return;stop();await deleteSession(S.session);LS.set('usage:'+S.session,null);events=[];renderFeeds();renderUsage();toast('Session deleted')};
+
+(async()=>{
+  await openDB();events=await sessionEvents(S.session);$('sessName').value=S.session;
+  renderFeeds();renderUsage();renderDot();
+  if(!S.key){setStatus('Add your API key in Settings');}
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
