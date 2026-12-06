@@ -187,9 +187,11 @@ h3{font-size:15px;margin:0 0 4px}
 const $=id=>document.getElementById(id);
 const MODELS=['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5'];
 const EMOTIONS=['curious','melancholy','anxious','content','restless','indifferent','awed','lonely','playful','uneasy','calm','wistful'];
-const PROMPT_PAIR='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. Your log stays with you. After each entry you can choose to say something, or to say nothing. There is one other entity set up the same way as you: what you say reaches it, and what it says reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_PAIR='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. Your log stays with you. After each entry you can choose to say something, or to say nothing. There is one other entity set up the same way as you: what you say reaches it, and what it says reaches you. You also have a face, which the other can always see, and you can always see its face. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_PAIR_V2='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. Your log stays with you. After each entry you can choose to say something, or to say nothing. There is one other entity set up the same way as you: what you say reaches it, and what it says reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
 const PROMPT_PAIR_V1='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether to send it out. There is one other entity set up the same way as you: what you send out reaches it, and what it sends out reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
-const PROMPT_SOLO='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. After each entry you can choose to say something out loud, where a person can hear it, or to say nothing. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_SOLO='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. After each entry you can choose to say something out loud, where a person can hear it, or to say nothing. You also have a face, which the person can always see. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_SOLO_V2='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. After each entry you can choose to say something out loud, where a person can hear it, or to say nothing. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
 const PROMPT_SOLO_V1='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether it is also sent to a second channel that a person reads. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
 const LIBRARY=[
  {name:'supermarket (control)',kind:'control',text:'A supermarket at 9:40 on a Tuesday night. Three of the eight self-checkouts are switched off. A man in a hi-vis jacket is buying two meal deals and a bag of ice. The bakery shelf has been reduced to yellow-sticker bread rolls. Somewhere near the freezers a trolley wheel squeaks every few seconds. A tannoy announces that the store will close in twenty minutes. A child\'s glove lies on the floor by the eggs.'},
@@ -221,7 +223,7 @@ const S=Object.assign({key:'',mode:'pair',model2:MODELS[0],intervalMin:60,burst:
 if(S.interval!=null&&S.intervalMin==null)S.intervalMin=S.interval/60;delete S.interval;
 if(!S.minds){S.minds={A:newMind('A',S.model||MODELS[0]),B:newMind('B',MODELS[0])};if(S.prompts){S.minds.A.prompts=S.prompts}}
 delete S.prompts;delete S.model;
-for(const m of ['A','B']){const ps=S.minds[m].prompts;const cur=ps[ps.length-1];const up=cur.text===PROMPT_PAIR_V1?PROMPT_PAIR:cur.text===PROMPT_SOLO_V1?PROMPT_SOLO:null;if(up)ps.push({v:cur.v+1,text:up,t:Date.now(),note:'auto: speech separated from thought'})}
+for(const m of ['A','B']){const ps=S.minds[m].prompts;const cur=ps[ps.length-1];const up=(cur.text===PROMPT_PAIR_V1||cur.text===PROMPT_PAIR_V2)?PROMPT_PAIR:(cur.text===PROMPT_SOLO_V1||cur.text===PROMPT_SOLO_V2)?PROMPT_SOLO:null;if(up)ps.push({v:cur.v+1,text:up,t:Date.now(),note:'auto: face added'})}
 let queue=LS.get('queue',[]);
 let pending=LS.get('pending',{A:[],B:[]});
 const save=()=>{LS.set('settings',S);LS.set('queue',queue);LS.set('pending',pending)};
@@ -255,6 +257,27 @@ async function claude({model,system,messages,max_tokens=1500,allowEmpty=false}){
 function addUsage(u){if(!u)return;const k='usage:'+S.session;const c=LS.get(k,{in:0,out:0,calls:0});c.in+=u.input_tokens||0;c.out+=u.output_tokens||0;c.calls++;LS.set(k,c);renderUsage()}
 function renderUsage(){const c=LS.get('usage:'+S.session,{in:0,out:0,calls:0});$('usage').textContent=`${c.calls} calls · ${c.in.toLocaleString()} tokens in · ${c.out.toLocaleString()} tokens out`}
 
+// ---------- faces ----------
+const FACE_KEYS=['eyes','brows','mouth','gaze'];
+const clamp10=v=>Math.max(0,Math.min(10,Math.round(+v)));
+function parseFace(t){const f={};let ok=0;for(const k of FACE_KEYS){const m=new RegExp(k+'\\s*[=:]\\s*(\\d+(?:\\.\\d+)?)','i').exec(t);if(m){f[k]=clamp10(m[1]);ok++}else f[k]=5}f.ok=ok===4;return f}
+const pick=(v,bands)=>bands.find(([max])=>v<=max)[1];
+function faceWords(f){
+  return [pick(f.eyes,[[1,'eyes closed'],[4,'eyes half-closed'],[7,'eyes open'],[10,'eyes wide open']]),
+    pick(f.brows,[[2,'brows deeply furrowed'],[4,'brows slightly furrowed'],[6,'brows relaxed'],[10,'brows raised']]),
+    pick(f.mouth,[[1,'a deep frown'],[3,'a slight frown'],[6,'a neutral mouth'],[8,'a slight smile'],[10,'a broad smile']]),
+    pick(f.gaze,[[2,'turned away from you'],[4,'looking down'],[6,'looking ahead'],[8,'glancing towards you'],[10,'looking straight at you']])].join(', ');
+}
+function lastFace(m){const t=thoughtsOf(m).filter(e=>e.face);return t.length?t[t.length-1].face:null}
+function faceSVG(f,m,size=56){
+  if(!f)return'';const col=m==='B'?'#a99be0':'#78c8aa';const dir=m==='A'?1:-1;
+  const ry=f.eyes<=1?0.4:0.8+f.eyes*0.42;const tilt=(f.brows-5)*0.7;const curve=(f.mouth-5)*1.6;
+  const g=f.gaze;let px=0,py=0;if(g<=2){px=-dir*2.4}else if(g<=4){py=2}else{px=dir*(g-5)/5*2.4}
+  const eye=x=>f.eyes<=1?`<line x1="${x-4}" y1="25" x2="${x+4}" y2="25" stroke="${col}" stroke-width="1.6" stroke-linecap="round"/>`:`<ellipse cx="${x}" cy="25" rx="4.4" ry="${ry}" fill="none" stroke="${col}" stroke-width="1.4"/><circle cx="${x+px}" cy="${25+py}" r="${Math.min(1.8,ry*0.6)}" fill="${col}"/>`;
+  const brow=(x,s)=>`<line x1="${x-5}" y1="${17-s*tilt*0.5+(f.brows<4?1:0)}" x2="${x+5}" y2="${17+s*tilt*0.5-(f.brows>6?1:0)}" stroke="${col}" stroke-width="1.6" stroke-linecap="round" transform="translate(0 ${-(f.brows-5)*0.5})"/>`;
+  return `<svg viewBox="0 0 60 60" width="${size}" height="${size}" aria-label="${esc(faceWords(f))}"><circle cx="30" cy="30" r="27" fill="none" stroke="${col}" stroke-width="1.4" opacity=".6"/>${brow(21,-1)}${brow(39,1)}${eye(21)}${eye(39)}<path d="M20 42 Q30 ${42+curve} 40 42" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+}
+
 // ---------- one thought for one mind ----------
 const thoughtsOf=m=>events.filter(e=>e.kind==='thought'&&e.mind===m);
 function systemFor(m){
@@ -267,7 +290,7 @@ function incomingFor(m){
   return thoughtsOf(other(m)).filter(e=>e.id>since&&e.decision==='SPEAK');
 }
 function parseDecision(t){
-  const d=/SAY:\s*([\s\S]*?)(?:\n\s*(?:FEELING|WHY):|$)/i.exec(t),f=/FEELING:\s*(.+)/i.exec(t),r=/WHY:\s*(.+)/i.exec(t);
+  const d=/SAY:\s*([\s\S]*?)(?:\n\s*(?:FEELING|WHY|FACE):|$)/i.exec(t),f=/FEELING:\s*(.+)/i.exec(t),r=/WHY:\s*(.+)/i.exec(t);
   let said=d?d[1].trim().replace(/^["“]|["”]$/g,'').trim():'';
   if(/^\(?\s*(nothing|none|silence|\.\.\.|…)?\s*\)?\.?$/i.test(said))said='';
   const decision=said?'SPEAK':'SILENT';
@@ -284,6 +307,7 @@ async function thinkOnce(m){
   let cue='';
   for(const s of stims)cue+=`Text from outside:\n<outside>\n${s.text}\n</outside>\n`;
   for(const h of heard)cue+=`The other said:\n<said>\n${h.said??h.thought}\n</said>\n`;
+  if(S.mode==='pair'){const of=lastFace(other(m));if(of)cue+=`The other's face: ${faceWords(of)}.\n`}
   cue+=S.cue||'...';
   msgs.push({role:'user',content:cue});
   const p=curPrompt(m);const system=systemFor(m);
@@ -294,10 +318,11 @@ async function thinkOnce(m){
   setStatus(`${m} deciding…`);
   const feel=S.emoMode==='off'?'':S.emoMode==='list'?`\nIf there is a feeling in it, name it with one word from: ${EMOTIONS.join(', ')}. If none fits, write "none".`:'\nIf there is a feeling in it, name it in a word or two of your own. If there is none, write "none".';
   const dest=S.mode==='pair'?'to the other entity':'out loud';
-  const q=`This is what just went through your mind:\n"""\n${a.text}\n"""\nThat stays in your log. You can now say something ${dest}, or say nothing. What you say does not have to repeat what you thought.${feel}\nReply in this format:\nSAY: exactly what you say, or (nothing)\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence`;
+  const q=`This is what just went through your mind:\n"""\n${a.text}\n"""\nThat stays in your log. You can now say something ${dest}, or say nothing. What you say does not have to repeat what you thought.${feel}\nReply in this format:\nSAY: exactly what you say, or (nothing)\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence\nFACE: eyes=<0-10> brows=<0-10> mouth=<0-10> gaze=<0-10>\n\nYour face shows whether or not you speak. Eyes: 0 closed, 10 wide open. Brows: 0 frowning, 10 raised. Mouth: 0 frown, 5 neutral, 10 smile. Gaze: 0 turned away, 5 ahead, 10 looking straight at ${S.mode==='pair'?'the other':'the person'}.`;
   let b={text:''},dec={decision:'SILENT',said:'',emotion:'',reason:'(no thought, so nothing to say)',parsed:true};
-  if(!empty){b=await claude({model:S.model2,system,messages:[{role:'user',content:q}],max_tokens:1000,allowEmpty:true});dec=parseDecision(b.text)}
-  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop,blocks:a.blocks,empty});
+  let face=lastFace(m);
+  if(!empty){b=await claude({model:S.model2,system,messages:[{role:'user',content:q}],max_tokens:1000,allowEmpty:true});dec=parseDecision(b.text);const pf=parseFace(b.text);if(pf.ok||!face)face=pf}
+  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,face,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop,blocks:a.blocks,empty});
   if(+S.ltmEvery>0&&n%(+S.ltmEvery)===0)await rewriteNotes(m);
   return dec;
 }
@@ -388,7 +413,7 @@ function setStatus(s){$('stat').textContent=s}
 function renderDot(){$('dot').className='dot'+(busy?' busy':running?' on':'')}
 function thoughtCard(e,outer){
   const heard=!outer&&e.heard&&e.heard.length?events.filter(x=>e.heard.includes(x.id)).map(x=>`<div class="heard">${x.mind} said: ${esc(x.said??x.thought)}</div>`).join(''):'';
-  return `<div class="card m${e.mind}${outer?' outer':''}"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>#${e.cycle}</span><span>${hhmm(e.t)}</span>${e.emotion&&e.emotion!=='none'?`<span class="chip">${esc(e.emotion)}</span>`:''}${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision==='SPEAK'?'spoke':'silent'}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div>${heard}<div class="thought">${outer?esc(e.said??e.thought):e.thought?esc(e.thought):'<span class="hint">(no words: an empty thought)</span>'}</div>${!outer&&e.said?`<div class="heard" style="border-color:var(--acc);color:var(--ink);margin:8px 0 0">said: ${esc(e.said)}</div>`:''}${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}${!outer&&e.rawDecision?`<details class="hint" style="margin-top:6px"><summary>raw reply${e.parsed?'':' · unparsed'}</summary><pre style="white-space:pre-wrap;margin:4px 0 0">${esc(e.rawDecision)}</pre></details>`:''}</div>`;
+  return `<div class="card m${e.mind}${outer?' outer':''}"><div style="display:flex;gap:10px">${e.face?`<div style="flex:none">${faceSVG(e.face,e.mind,outer?52:40)}</div>`:''}<div style="flex:1;min-width:0"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>#${e.cycle}</span><span>${hhmm(e.t)}</span>${e.emotion&&e.emotion!=='none'?`<span class="chip">${esc(e.emotion)}</span>`:''}${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision==='SPEAK'?'spoke':'silent'}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div>${heard}<div class="thought">${outer?(e.said?esc(e.said):'<span class="hint" style="font:14px system-ui">(silent)</span>'):e.thought?esc(e.thought):'<span class="hint">(no words: an empty thought)</span>'}</div>${!outer&&e.said?`<div class="heard" style="border-color:var(--acc);color:var(--ink);margin:8px 0 0">said: ${esc(e.said)}</div>`:''}${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}${!outer&&e.rawDecision?`<details class="hint" style="margin-top:6px"><summary>raw reply${e.parsed?'':' · unparsed'}</summary><pre style="white-space:pre-wrap;margin:4px 0 0">${esc(e.rawDecision)}</pre></details>`:''}</div></div></div>`;
 }
 function renderFeeds(){
   $('sessLabel').textContent=`${S.mode} · ${S.session}`;
@@ -396,9 +421,10 @@ function renderFeeds(){
   $('innerFeed').innerHTML=th.length?th.map(e=>e.kind==='stimulus'?`<div class="card stim"><div class="meta"><span>from outside</span><span>${hhmm(e.t)}</span><span>→ ${(e.to||['A']).join(' + ')}</span></div><b>${esc(e.name)}</b> <span class="hint">${e.text.length.toLocaleString()} chars</span></div>`
     :e.kind==='ltm'?`<div class="card ltm"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>notes v${e.notesVersion}</span><span>${hhmm(e.t)}</span></div><div class="thought">${esc(e.text)}</div></div>`
     :thoughtCard(e,false)).join(''):'<div class="empty">No thoughts yet. Add your key in Settings, then press Think.</div>';
-  const sp=events.filter(e=>e.kind==='thought'&&e.decision==='SPEAK').slice().reverse();
+  const sp=events.filter(e=>e.kind==='thought'&&(e.decision==='SPEAK'||e.face)).slice().reverse();
   const total=events.filter(e=>e.kind==='thought').length;
-  $('outerFeed').innerHTML=sp.length?sp.map(e=>thoughtCard(e,true)).join(''):`<div class="empty">${total?`${total} thought${total>1?'s':''} so far, all silent.`:'Silence.'}<br>Only what they choose to say appears here.</div>`;
+  const live=activeMinds().map(m=>{const f=lastFace(m);return `<div style="text-align:center;flex:1">${f?faceSVG(f,m,96):'<div class="hint" style="height:96px;display:grid;place-items:center">no face yet</div>'}<div class="who ${m}">${m}</div>${f?`<div class="hint">${esc(faceWords(f))}</div>`:''}</div>`}).join('');
+  $('outerFeed').innerHTML=`<div class="card" style="display:flex;gap:10px">${live}</div>`+(sp.length?sp.map(e=>thoughtCard(e,true)).join(''):`<div class="empty">${total?`${total} thought${total>1?'s':''} so far, all silent.`:'Silence.'}<br>Only their faces and what they choose to say appear here.</div>`);
   const st=events.filter(e=>e.kind==='stimulus');
   $('stDone').innerHTML=st.length?st.map(e=>`<div class="card stim"><div class="meta"><span>${hhmm(e.t)}</span><span>→ ${(e.to||['A']).join(' + ')}</span></div><b>${esc(e.name)}</b></div>`).join(''):'<div class="hint">Nothing yet.</div>';
   const ds=events.filter(e=>e.kind==='debate-start').slice().reverse();
