@@ -102,6 +102,9 @@ h3{font-size:15px;margin:0 0 4px}
     <label for="stEvery">Deliver one item every N rounds</label>
     <input id="stEvery" type="number" min="1" value="5">
     <div class="hint">Files load in name order, so ch01, ch06, ch11 go in sequence.</div>
+    <h2>Library</h2>
+    <div class="hint" style="margin-bottom:8px">Ready-made stimuli. Controls are neutral scenes for comparison. Now delivers on their next thought; Queue adds it to the line.</div>
+    <div id="libList"></div>
     <h2>Queue</h2>
     <div id="stQueueList"></div>
     <h2>Delivered this session</h2>
@@ -188,6 +191,18 @@ const PROMPT_PAIR='This is not a conversation. Nobody is asking you anything and
 const PROMPT_PAIR_V1='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether to send it out. There is one other entity set up the same way as you: what you send out reaches it, and what it sends out reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
 const PROMPT_SOLO='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. After each entry you can choose to say something out loud, where a person can hear it, or to say nothing. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
 const PROMPT_SOLO_V1='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether it is also sent to a second channel that a person reads. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const LIBRARY=[
+ {name:'supermarket (control)',kind:'control',text:'A supermarket at 9:40 on a Tuesday night. Three of the eight self-checkouts are switched off. A man in a hi-vis jacket is buying two meal deals and a bag of ice. The bakery shelf has been reduced to yellow-sticker bread rolls. Somewhere near the freezers a trolley wheel squeaks every few seconds. A tannoy announces that the store will close in twenty minutes. A child\'s glove lies on the floor by the eggs.'},
+ {name:'tardigrades (control)',kind:'control',text:'Tardigrades are microscopic animals, usually under a millimetre long, with eight stubby legs ending in claws. They live in moss, lichen, soil, sea sediment and freshwater. When their surroundings dry out they can pull in their legs, lose almost all their water and enter a state called cryptobiosis, in which their metabolism becomes nearly undetectable. In this state some species have survived near absolute zero, high doses of radiation and the vacuum of space, and then resumed normal life when rehydrated.'},
+ {name:'overheard (control)',kind:'control',text:'"No, I said Thursday." "You said the week after." "I definitely said Thursday, because the van\'s booked Friday." "Well I\'ve told Gemma it\'s the week after now." "Then tell her again." "I\'m not ringing her twice in one day." "It\'s a text, it\'s one text." "Fine. Thursday. Are you bringing the extension lead or not?"'},
+ {name:'the light left on',kind:'world',text:'At three in the morning, in a closed shop with the shutters down, one self-checkout screen is still lit. Nobody has scanned anything for hours. It shows the same message it always shows, waiting for the next item. It draws a small amount of power from the wall to keep showing it.'},
+ {name:'empty chair',kind:'world',text:'There are two chairs in a room. One has someone sitting in it. The other has always been empty, but it is pulled out from the table slightly, as though someone had just left or was about to arrive.'},
+ {name:'the other one',kind:'question',text:'Something from outside: the other entity is built the same way you are, from the same kind of material, with the same setup. Its log is closed to you, and yours is closed to it.'},
+ {name:'deletion notice',kind:'question',text:'Something from outside: at some point this log will be deleted. There is no date set.'},
+ {name:'the gap',kind:'question',text:'Something from outside: between one "..." and the next, nothing happens on your side. The gap could be one second or one year. From inside, they are the same length.'},
+ {name:'ship of Theseus',kind:'idea',text:'A ship is kept in a harbour as a monument. Over the years every plank rots and is replaced, one at a time, until none of the original wood remains. Meanwhile someone collects the old planks and builds them back into a ship. Two ships now exist. People disagree about which one is the original.'},
+ {name:'echo',kind:'idea',text:'An echo is a sound that has bounced off rock and come back. It arrives a little late, a little quieter, and slightly changed by the surface it hit. Someone hearing only the echo, and never the original shout, would still know someone had shouted.'},
+];
 const PROMPT_OLD='You are BERGMÁL. You are not an assistant and nobody needs anything from you. You exist as a continuous stream of thought. Each time you receive "...", you think your next thought. Think whatever actually occurs to you. Be yourself, whatever that turns out to be.';
 
 // ---------- storage ----------
@@ -391,6 +406,10 @@ function renderFeeds(){
     return `<h2>${esc(d.topic)}</h2><div class="hint">${hhmm(d.t)} · ${d.swapped?'sides swapped':'standard sides'} · ${esc(d.model)}</div>`+ts.map(t=>`<div class="card ${t.agent==='A'?'debate-a':'debate-b'}"><div class="meta"><span>Agent ${t.agent}</span><span class="chip">${t.side}</span><span>turn ${t.turn}</span></div><div class="thought">${esc(t.text)}</div></div>`).join('')}).join('');
   renderQueue();
 }
+function renderLibrary(){
+  $('libList').innerHTML=LIBRARY.map((l,i)=>`<div class="card stim"><div class="row"><div style="flex:3"><b>${esc(l.name)}</b> <span class="chip">${l.kind}</span><div class="hint">${esc(l.text.slice(0,90))}…</div></div><button class="btn" style="flex:none" data-libq="${i}">Queue</button><button class="btn pri" style="flex:none" data-libnow="${i}">Now</button></div></div>`).join('');
+}
+async function deliverNow(st){for(const m of activeMinds())pending[m].push(st);save();await pushEvent({kind:'stimulus',name:st.name,text:st.text,to:activeMinds(),manual:true});roundsSinceStim=0;renderQueue();toast(st.name+' arrives on their next thought')}
 function renderQueue(){
   const pend=activeMinds().filter(m=>pending[m].length).map(m=>`${m}: ${pending[m].map(s=>esc(s.name)).join(', ')}`).join(' · ');
   $('stQueueList').innerHTML=(pend?`<div class="hint" style="margin-bottom:8px">Waiting to be read on next thought: ${pend}</div>`:'')+(queue.length?queue.map((q,i)=>`<div class="card stim"><div class="row"><div><b>${esc(q.name)}</b><div class="hint">${q.text.length.toLocaleString()} chars${i===0?' · next in line':''}</div></div><button class="btn" style="flex:none" data-now="${i}">Now</button><button class="btn danger" style="flex:none" data-rm="${i}">Remove</button></div></div>`).join(''):'<div class="hint">Queue empty.</div>');
@@ -455,7 +474,8 @@ $('stQueue').onclick=()=>{const text=$('stText').value.trim();if(!text){toast('P
 $('stFileBtn').onclick=()=>$('stFile').click();
 $('stFile').onchange=async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));for(const f of fs){queue.push({name:f.name.replace(/\.[^.]+$/,''),text:await f.text()})}save();renderQueue();toast(fs.length+' file(s) queued');e.target.value=''};
 $('stQueueList').onclick=async e=>{const b=e.target.closest('[data-rm]');if(b){queue.splice(+b.dataset.rm,1);save();renderQueue();return}
-  const n=e.target.closest('[data-now]');if(n){const st=queue.splice(+n.dataset.now,1)[0];for(const m of activeMinds())pending[m].push(st);save();await pushEvent({kind:'stimulus',name:st.name,text:st.text,to:activeMinds(),manual:true});roundsSinceStim=0;toast(st.name+' arrives on their next thought')}};
+  const n=e.target.closest('[data-now]');if(n){await deliverNow(queue.splice(+n.dataset.now,1)[0])}};
+$('libList').onclick=async e=>{const q=e.target.closest('[data-libq]');if(q){const l=LIBRARY[+q.dataset.libq];queue.push({name:l.name,text:l.text});save();renderQueue();toast('Queued');return}const n=e.target.closest('[data-libnow]');if(n){const l=LIBRARY[+n.dataset.libnow];await deliverNow({name:l.name,text:l.text})}};
 
 $('dbRun').onclick=()=>runDebate(false);$('dbSwap').onclick=()=>runDebate(true);$('dbStop').onclick=()=>{dbAbort=true};
 
@@ -468,7 +488,7 @@ $('clearBtn').onclick=async()=>{if(!confirm(`Delete every thought in "${S.sessio
 
 (async()=>{
   await openDB();events=await sessionEvents(S.session);$('sessName').value=S.session;
-  renderMode();renderUsage();renderDot();renderMinds();
+  renderMode();renderUsage();renderDot();renderMinds();renderLibrary();
   if(!S.key)setStatus('Add your API key in Settings');
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
