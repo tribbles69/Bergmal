@@ -9,7 +9,7 @@ Open https://tribbles69.github.io/Bergmal/ and use your browser's Install option
 ## What it does
 
 - **Two minds, A and B (Pair mode).** They take turns. Each has its own model, system prompt, short-term memory (its last few thoughts) and long-term notes it rewrites itself every N thoughts. Neither can see the other's inner log. Whatever one sends out arrives in the other's next thought. Solo mode runs A alone.
-- **Inner / outer.** After each thought a second call asks whether to send it out (yes/no), why, and optionally a feeling in its own words. Every thought goes to the Inner feed; sent ones reach Outer.
+- **Inner / outer.** Each thought is private. A second call then asks whether it wants to say something (it writes the actual words, which need not repeat the thought), why, and optionally a feeling in its own words. Thoughts go to the Inner feed; only what is said reaches Outer and the other mind.
 - **No clock.** Neither mind is ever told the time. Press **Think** for a burst of rounds, or turn on **Auto** for one round every N minutes.
 - **Shared stimuli.** Paste text or load `.txt` files. One item is delivered every N rounds, to both minds.
 - **Aaron-only controls (Minds tab).** Edit or wipe either mind's prompt and notes, change models, memory size and timing. Every change is versioned and logged; the minds never see these controls.

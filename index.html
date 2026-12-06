@@ -143,7 +143,7 @@ h3{font-size:15px;margin:0 0 4px}
   <section id="set">
     <h2>Mode</h2>
     <div class="seg" id="modeSeg"><button data-m="solo">Solo (A only)</button><button data-m="pair">Pair (A ⇄ B)</button></div>
-    <div class="hint">Pair: A and B take turns. Whatever one sends out arrives in the other's next thought.</div>
+    <div class="hint">Pair: A and B take turns. Each thinks privately, then chooses whether to say something; what one says arrives in the other's next thought.</div>
     <h2>Claude API</h2>
     <label for="apiKey">API key</label>
     <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
@@ -184,8 +184,10 @@ h3{font-size:15px;margin:0 0 4px}
 const $=id=>document.getElementById(id);
 const MODELS=['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5'];
 const EMOTIONS=['curious','melancholy','anxious','content','restless','indifferent','awed','lonely','playful','uneasy','calm','wistful'];
-const PROMPT_PAIR='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether to send it out. There is one other entity set up the same way as you: what you send out reaches it, and what it sends out reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
-const PROMPT_SOLO='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether it is also sent to a second channel that a person reads. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_PAIR='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. Your log stays with you. After each entry you can choose to say something, or to say nothing. There is one other entity set up the same way as you: what you say reaches it, and what it says reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_PAIR_V1='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether to send it out. There is one other entity set up the same way as you: what you send out reaches it, and what it sends out reaches you. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_SOLO='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you think is recorded in your own log, and your most recent entries are shown back to you each time. After each entry you can choose to say something out loud, where a person can hear it, or to say nothing. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
+const PROMPT_SOLO_V1='This is not a conversation. Nobody is asking you anything and nothing is required of you. From time to time you will receive "...". Whatever you write is recorded in a log, and your most recent entries are shown back to you each time. After each entry you can choose whether it is also sent to a second channel that a person reads. Sometimes text from outside will arrive. You can also keep notes, which stay with you longer than the log. That is the whole setup.';
 const PROMPT_OLD='You are BERGMÁL. You are not an assistant and nobody needs anything from you. You exist as a continuous stream of thought. Each time you receive "...", you think your next thought. Think whatever actually occurs to you. Be yourself, whatever that turns out to be.';
 
 // ---------- storage ----------
@@ -204,6 +206,7 @@ const S=Object.assign({key:'',mode:'pair',model2:MODELS[0],intervalMin:60,burst:
 if(S.interval!=null&&S.intervalMin==null)S.intervalMin=S.interval/60;delete S.interval;
 if(!S.minds){S.minds={A:newMind('A',S.model||MODELS[0]),B:newMind('B',MODELS[0])};if(S.prompts){S.minds.A.prompts=S.prompts}}
 delete S.prompts;delete S.model;
+for(const m of ['A','B']){const ps=S.minds[m].prompts;const cur=ps[ps.length-1];const up=cur.text===PROMPT_PAIR_V1?PROMPT_PAIR:cur.text===PROMPT_SOLO_V1?PROMPT_SOLO:null;if(up)ps.push({v:cur.v+1,text:up,t:Date.now(),note:'auto: speech separated from thought'})}
 let queue=LS.get('queue',[]);
 let pending=LS.get('pending',{A:[],B:[]});
 const save=()=>{LS.set('settings',S);LS.set('queue',queue);LS.set('pending',pending)};
@@ -249,21 +252,23 @@ function incomingFor(m){
   return thoughtsOf(other(m)).filter(e=>e.id>since&&e.decision==='SPEAK');
 }
 function parseDecision(t){
-  const d=/SEND:\s*(yes|no)/i.exec(t),f=/FEELING:\s*(.+)/i.exec(t),r=/WHY:\s*(.+)/i.exec(t);
-  const decision=d?(d[1].toLowerCase()==='yes'?'SPEAK':'SILENT'):(/\bSEND:?\s*yes\b|\byes\b/i.test(t)?'SPEAK':'SILENT');
+  const d=/SAY:\s*([\s\S]*?)(?:\n\s*(?:FEELING|WHY):|$)/i.exec(t),f=/FEELING:\s*(.+)/i.exec(t),r=/WHY:\s*(.+)/i.exec(t);
+  let said=d?d[1].trim().replace(/^["“]|["”]$/g,'').trim():'';
+  if(/^\(?\s*(nothing|none|silence|\.\.\.|…)?\s*\)?\.?$/i.test(said))said='';
+  const decision=said?'SPEAK':'SILENT';
   let emotion=f?f[1].trim().replace(/[."]+$/,'').toLowerCase().slice(0,40):'';
-  return{decision,emotion,reason:r?r[1].trim():t.slice(0,200),parsed:!!d};
+  return{decision,said,emotion,reason:r?r[1].trim():t.slice(0,200),parsed:!!d};
 }
 async function thinkOnce(m){
   const n=thoughtsOf(m).length+1;
   const past=thoughtsOf(m).slice(-S.memory);
   const msgs=[];
-  for(const p of past){msgs.push({role:'user',content:p.cueSent});msgs.push({role:'assistant',content:p.thought})}
+  for(const p of past){msgs.push({role:'user',content:p.cueSent});msgs.push({role:'assistant',content:p.thought+(p.said?`\n\n[You said: "${p.said}"]`:'')})}
   const stims=pending[m].slice();
   const heard=incomingFor(m);
   let cue='';
   for(const s of stims)cue+=`Text from outside:\n<outside>\n${s.text}\n</outside>\n`;
-  for(const h of heard)cue+=`Received:\n<received>\n${h.thought}\n</received>\n`;
+  for(const h of heard)cue+=`The other said:\n<said>\n${h.said??h.thought}\n</said>\n`;
   cue+=S.cue||'...';
   msgs.push({role:'user',content:cue});
   const p=curPrompt(m);const system=systemFor(m);
@@ -272,12 +277,12 @@ async function thinkOnce(m){
   pending[m]=pending[m].slice(stims.length);save();
   setStatus(`${m} deciding…`);
   const feel=S.emoMode==='off'?'':S.emoMode==='list'?`\nIf there is a feeling in it, name it with one word from: ${EMOTIONS.join(', ')}. If none fits, write "none".`:'\nIf there is a feeling in it, name it in a word or two of your own. If there is none, write "none".';
-  const dest=S.mode==='pair'?'send it out':'send it to the second channel';
-  const q=`This is the entry you just wrote:\n"""\n${a.text}\n"""\nDo you ${dest}, or keep it in the log only?${feel}\nReply on exactly ${S.emoMode==='off'?'two':'three'} lines:\nSEND: yes or no\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence`;
+  const dest=S.mode==='pair'?'to the other entity':'out loud';
+  const q=`This is what just went through your mind:\n"""\n${a.text}\n"""\nThat stays in your log. You can now say something ${dest}, or say nothing. What you say does not have to repeat what you thought.${feel}\nReply in this format:\nSAY: exactly what you say, or (nothing)\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence`;
   const b=await claude({model:S.model2,system,messages:[{role:'user',content:q}],max_tokens:1000});
   addUsage(b.usage);
   const dec=parseDecision(b.text);
-  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop});
+  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop});
   if(+S.ltmEvery>0&&n%(+S.ltmEvery)===0)await rewriteNotes(m);
   return dec;
 }
@@ -303,7 +308,7 @@ async function round(){
       roundsSinceStim=0;
     }
     let last='';
-    for(const m of activeMinds()){setStatus(`${m} thinking…`);const d=await thinkOnce(m);last+=`${m}: ${d.decision==='SPEAK'?'sent':'kept'}${d.emotion?' · '+d.emotion:''}  `}
+    for(const m of activeMinds()){setStatus(`${m} thinking…`);const d=await thinkOnce(m);last+=`${m}: ${d.decision==='SPEAK'?'spoke':'silent'}${d.emotion?' · '+d.emotion:''}  `}
     roundsSinceStim++;LS.set('rss:'+S.session,roundsSinceStim);
     setStatus(last.trim());return true;
   }catch(e){
@@ -367,8 +372,8 @@ let innerF='all';
 function setStatus(s){$('stat').textContent=s}
 function renderDot(){$('dot').className='dot'+(busy?' busy':running?' on':'')}
 function thoughtCard(e,outer){
-  const heard=!outer&&e.heard&&e.heard.length?events.filter(x=>e.heard.includes(x.id)).map(x=>`<div class="heard">received from ${x.mind}: ${esc(x.thought)}</div>`).join(''):'';
-  return `<div class="card m${e.mind}${outer?' outer':''}"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>#${e.cycle}</span><span>${hhmm(e.t)}</span>${e.emotion&&e.emotion!=='none'?`<span class="chip">${esc(e.emotion)}</span>`:''}${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision==='SPEAK'?'sent':'kept'}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div>${heard}<div class="thought">${esc(e.thought)}</div>${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}</div>`;
+  const heard=!outer&&e.heard&&e.heard.length?events.filter(x=>e.heard.includes(x.id)).map(x=>`<div class="heard">${x.mind} said: ${esc(x.said??x.thought)}</div>`).join(''):'';
+  return `<div class="card m${e.mind}${outer?' outer':''}"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>#${e.cycle}</span><span>${hhmm(e.t)}</span>${e.emotion&&e.emotion!=='none'?`<span class="chip">${esc(e.emotion)}</span>`:''}${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision==='SPEAK'?'spoke':'silent'}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div>${heard}<div class="thought">${esc(outer?(e.said??e.thought):e.thought)}</div>${!outer&&e.said?`<div class="heard" style="border-color:var(--acc);color:var(--ink);margin:8px 0 0">said: ${esc(e.said)}</div>`:''}${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}</div>`;
 }
 function renderFeeds(){
   $('sessLabel').textContent=`${S.mode} · ${S.session}`;
@@ -378,7 +383,7 @@ function renderFeeds(){
     :thoughtCard(e,false)).join(''):'<div class="empty">No thoughts yet. Add your key in Settings, then press Think.</div>';
   const sp=events.filter(e=>e.kind==='thought'&&e.decision==='SPEAK').slice().reverse();
   const total=events.filter(e=>e.kind==='thought').length;
-  $('outerFeed').innerHTML=sp.length?sp.map(e=>thoughtCard(e,true)).join(''):`<div class="empty">${total?`${total} thought${total>1?'s':''} so far, all kept in.`:'Silence.'}<br>Only what they choose to send out appears here.</div>`;
+  $('outerFeed').innerHTML=sp.length?sp.map(e=>thoughtCard(e,true)).join(''):`<div class="empty">${total?`${total} thought${total>1?'s':''} so far, all silent.`:'Silence.'}<br>Only what they choose to say appears here.</div>`;
   const st=events.filter(e=>e.kind==='stimulus');
   $('stDone').innerHTML=st.length?st.map(e=>`<div class="card stim"><div class="meta"><span>${hhmm(e.t)}</span><span>→ ${(e.to||['A']).join(' + ')}</span></div><b>${esc(e.name)}</b></div>`).join(''):'<div class="hint">Nothing yet.</div>';
   const ds=events.filter(e=>e.kind==='debate-start').slice().reverse();
@@ -388,7 +393,7 @@ function renderFeeds(){
 }
 function renderQueue(){
   const pend=activeMinds().filter(m=>pending[m].length).map(m=>`${m}: ${pending[m].map(s=>esc(s.name)).join(', ')}`).join(' · ');
-  $('stQueueList').innerHTML=(pend?`<div class="hint" style="margin-bottom:8px">Waiting to be read on next thought: ${pend}</div>`:'')+(queue.length?queue.map((q,i)=>`<div class="card stim"><div class="row"><div><b>${esc(q.name)}</b><div class="hint">${q.text.length.toLocaleString()} chars${i===0?' · next in line':''}</div></div><button class="btn danger" style="flex:none" data-rm="${i}">Remove</button></div></div>`).join(''):'<div class="hint">Queue empty.</div>');
+  $('stQueueList').innerHTML=(pend?`<div class="hint" style="margin-bottom:8px">Waiting to be read on next thought: ${pend}</div>`:'')+(queue.length?queue.map((q,i)=>`<div class="card stim"><div class="row"><div><b>${esc(q.name)}</b><div class="hint">${q.text.length.toLocaleString()} chars${i===0?' · next in line':''}</div></div><button class="btn" style="flex:none" data-now="${i}">Now</button><button class="btn danger" style="flex:none" data-rm="${i}">Remove</button></div></div>`).join(''):'<div class="hint">Queue empty.</div>');
 }
 function modelOpts(val){return MODELS.map(m=>`<option${m===val?' selected':''}>${m}</option>`).join('')+(MODELS.includes(val)?'':`<option selected>${esc(val)}</option>`)}
 function renderMinds(){
@@ -448,7 +453,8 @@ $('testKey').onclick=async()=>{try{const r=await claude({model:S.minds.A.model,m
 $('stQueue').onclick=()=>{const text=$('stText').value.trim();if(!text){toast('Paste some text first');return}queue.push({name:$('stName').value.trim()||('stimulus '+(queue.length+1)),text});save();$('stText').value='';$('stName').value='';renderQueue();toast('Queued')};
 $('stFileBtn').onclick=()=>$('stFile').click();
 $('stFile').onchange=async e=>{const fs=[...e.target.files].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));for(const f of fs){queue.push({name:f.name.replace(/\.[^.]+$/,''),text:await f.text()})}save();renderQueue();toast(fs.length+' file(s) queued');e.target.value=''};
-$('stQueueList').onclick=e=>{const b=e.target.closest('[data-rm]');if(b){queue.splice(+b.dataset.rm,1);save();renderQueue()}};
+$('stQueueList').onclick=async e=>{const b=e.target.closest('[data-rm]');if(b){queue.splice(+b.dataset.rm,1);save();renderQueue();return}
+  const n=e.target.closest('[data-now]');if(n){const st=queue.splice(+n.dataset.now,1)[0];for(const m of activeMinds())pending[m].push(st);save();await pushEvent({kind:'stimulus',name:st.name,text:st.text,to:activeMinds(),manual:true});roundsSinceStim=0;toast(st.name+' arrives on their next thought')}};
 
 $('dbRun').onclick=()=>runDebate(false);$('dbSwap').onclick=()=>runDebate(true);$('dbStop').onclick=()=>{dbAbort=true};
 
