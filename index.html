@@ -224,14 +224,14 @@ function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt
 const hhmm=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 
 // ---------- Claude API ----------
-async function claude({model,system,messages,max_tokens=1500}){
+async function claude({model,system,messages,max_tokens=1500,allowEmpty=false}){
   if(!S.key)throw new Error('Add your API key in Settings');
   const body={model,max_tokens,messages};
   if(system&&system.trim())body.system=system;
   let tries=0;
   while(true){
     const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':S.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
-    if(r.ok){const j=await r.json();const text0=(j.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('').trim();addUsage(j.usage);if(!text0)throw new Error('Empty reply ('+(j.stop_reason||'no text')+')');return{text:text0,usage:null,stop:j.stop_reason}}
+    if(r.ok){const j=await r.json();const text0=(j.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('').trim();addUsage(j.usage);const kinds=(j.content||[]).map(b=>b.type).join('+')||'none';if(!text0&&(!allowEmpty||j.stop_reason==='max_tokens'))throw new Error(`Empty reply (stop: ${j.stop_reason||'?'}, blocks: ${kinds})`);return{text:text0,usage:null,stop:j.stop_reason,blocks:kinds}}
     let msg=r.status+'';try{const j=await r.json();msg+=' '+(j.error&&j.error.message||'')}catch(e){}
     if((r.status===429||r.status===529||r.status>=500)&&tries<3){tries++;await new Promise(z=>setTimeout(z,4000*tries));continue}
     const err=new Error(msg);err.status=r.status;throw err;
@@ -263,7 +263,7 @@ async function thinkOnce(m){
   const n=thoughtsOf(m).length+1;
   const past=thoughtsOf(m).slice(-S.memory);
   const msgs=[];
-  for(const p of past){msgs.push({role:'user',content:p.cueSent});msgs.push({role:'assistant',content:p.thought+(p.said?`\n\n[You said: "${p.said}"]`:'')})}
+  for(const p of past){msgs.push({role:'user',content:p.cueSent});msgs.push({role:'assistant',content:(p.thought||'(nothing)')+(p.said?`\n\n[You said: "${p.said}"]`:'')})}
   const stims=pending[m].slice();
   const heard=incomingFor(m);
   let cue='';
@@ -272,25 +272,25 @@ async function thinkOnce(m){
   cue+=S.cue||'...';
   msgs.push({role:'user',content:cue});
   const p=curPrompt(m);const system=systemFor(m);
-  const a=await claude({model:S.minds[m].model,system,messages:msgs,max_tokens:Math.max(+S.maxTok||0,2000)});
+  const a=await claude({model:S.minds[m].model,system,messages:msgs,max_tokens:Math.max(+S.maxTok||0,2000),allowEmpty:true});
   addUsage(a.usage);
   pending[m]=pending[m].slice(stims.length);save();
+  const empty=!a.text;
   setStatus(`${m} deciding…`);
   const feel=S.emoMode==='off'?'':S.emoMode==='list'?`\nIf there is a feeling in it, name it with one word from: ${EMOTIONS.join(', ')}. If none fits, write "none".`:'\nIf there is a feeling in it, name it in a word or two of your own. If there is none, write "none".';
   const dest=S.mode==='pair'?'to the other entity':'out loud';
   const q=`This is what just went through your mind:\n"""\n${a.text}\n"""\nThat stays in your log. You can now say something ${dest}, or say nothing. What you say does not have to repeat what you thought.${feel}\nReply in this format:\nSAY: exactly what you say, or (nothing)\n${S.emoMode==='off'?'':'FEELING: ...\n'}WHY: one short sentence`;
-  const b=await claude({model:S.model2,system,messages:[{role:'user',content:q}],max_tokens:1000});
-  addUsage(b.usage);
-  const dec=parseDecision(b.text);
-  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop});
+  let b={text:''},dec={decision:'SILENT',said:'',emotion:'',reason:'(no thought, so nothing to say)',parsed:true};
+  if(!empty){b=await claude({model:S.model2,system,messages:[{role:'user',content:q}],max_tokens:1000,allowEmpty:true});dec=parseDecision(b.text)}
+  await pushEvent({kind:'thought',mind:m,cycle:n,thought:a.text,cueSent:cue,stimulus:stims.map(s=>s.name).join(', ')||null,heard:heard.map(h=>h.id),decision:dec.decision,said:dec.said||null,emotion:dec.emotion,reason:dec.reason,rawDecision:b.text,parsed:dec.parsed,model:S.minds[m].model,decisionModel:S.model2,promptVersion:p.v,notesVersion:S.minds[m].ltmV,stop:a.stop,blocks:a.blocks,empty});
   if(+S.ltmEvery>0&&n%(+S.ltmEvery)===0)await rewriteNotes(m);
   return dec;
 }
 async function rewriteNotes(m){
   setStatus(`${m} writing notes…`);
-  const recent=thoughtsOf(m).slice(-Math.max(+S.ltmEvery,1)).map(e=>'- '+e.thought.replace(/\s+/g,' ')).join('\n');
+  const recent=thoughtsOf(m).slice(-Math.max(+S.ltmEvery,1)).map(e=>'- '+(e.thought||'(nothing)').replace(/\s+/g,' ')).join('\n');
   const q=`Your notes so far:\n<notes>\n${S.minds[m].ltm||'(empty)'}\n</notes>\nYour recent entries:\n${recent}\n\nRewrite your notes. Keep whatever you want to still have later; drop the rest. Under 150 words. Reply with the notes only.`;
-  const r=await claude({model:S.model2,system:curPrompt(m).text,messages:[{role:'user',content:q}],max_tokens:1500});
+  const r=await claude({model:S.model2,system:curPrompt(m).text,messages:[{role:'user',content:q}],max_tokens:1500,allowEmpty:true});if(!r.text)return;
   addUsage(r.usage);
   S.minds[m].ltm=r.text;S.minds[m].ltmV++;save();
   await pushEvent({kind:'ltm',mind:m,text:r.text,notesVersion:S.minds[m].ltmV});
@@ -373,7 +373,7 @@ function setStatus(s){$('stat').textContent=s}
 function renderDot(){$('dot').className='dot'+(busy?' busy':running?' on':'')}
 function thoughtCard(e,outer){
   const heard=!outer&&e.heard&&e.heard.length?events.filter(x=>e.heard.includes(x.id)).map(x=>`<div class="heard">${x.mind} said: ${esc(x.said??x.thought)}</div>`).join(''):'';
-  return `<div class="card m${e.mind}${outer?' outer':''}"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>#${e.cycle}</span><span>${hhmm(e.t)}</span>${e.emotion&&e.emotion!=='none'?`<span class="chip">${esc(e.emotion)}</span>`:''}${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision==='SPEAK'?'spoke':'silent'}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div>${heard}<div class="thought">${esc(outer?(e.said??e.thought):e.thought)}</div>${!outer&&e.said?`<div class="heard" style="border-color:var(--acc);color:var(--ink);margin:8px 0 0">said: ${esc(e.said)}</div>`:''}${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}</div>`;
+  return `<div class="card m${e.mind}${outer?' outer':''}"><div class="meta"><span class="who ${e.mind}">${e.mind}</span><span>#${e.cycle}</span><span>${hhmm(e.t)}</span>${e.emotion&&e.emotion!=='none'?`<span class="chip">${esc(e.emotion)}</span>`:''}${outer?'':`<span class="chip ${e.decision==='SPEAK'?'speak':''}">${e.decision==='SPEAK'?'spoke':'silent'}</span>`}<span>p${e.promptVersion}</span>${e.stimulus?`<span>← ${esc(e.stimulus)}</span>`:''}</div>${heard}<div class="thought">${outer?esc(e.said??e.thought):e.thought?esc(e.thought):'<span class="hint">(no words: an empty thought)</span>'}</div>${!outer&&e.said?`<div class="heard" style="border-color:var(--acc);color:var(--ink);margin:8px 0 0">said: ${esc(e.said)}</div>`:''}${!outer&&e.reason?`<div class="reason">${esc(e.reason)}</div>`:''}</div>`;
 }
 function renderFeeds(){
   $('sessLabel').textContent=`${S.mode} · ${S.session}`;
@@ -433,6 +433,7 @@ $('modeSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.mode=
   if(S.mode==='pair'&&curPrompt('A').text===PROMPT_SOLO)toast('Mind A\'s prompt describes solo mode. Use "Pair setup" in Minds if you want it accurate.')};
 $('runBtn').onclick=()=>running?stop():start();
 $('thinkBtn').onclick=think;
+$('stat').onclick=()=>toast($('stat').textContent);
 
 $('mindCards').onclick=e=>{
   const t=e.target.closest('button');if(!t)return;
